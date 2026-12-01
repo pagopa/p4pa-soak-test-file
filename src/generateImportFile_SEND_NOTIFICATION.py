@@ -2,10 +2,10 @@
 """Import SEND notifications
 """
 
+import argparse
 import base64
 import hashlib
 import os
-import sys
 import time
 import zipfile
 from dataclasses import dataclass, fields
@@ -57,13 +57,13 @@ def sha256_base64(content: bytes) -> str:
     return base64.b64encode(hashlib.sha256(content).digest()).decode()
 
 
-def create_notification_rows(num_rows: int, timestamp: int, f24_metadata_digest: str, document_digest: str) -> list:
+def create_notification_rows(num_rows: int, timestamp: int, f24_metadata_digest: str, document_digest: str, external_campaign_id: str) -> list:
     notification_rows = []
 
     for i in range(1, num_rows + 1):
         row = CSVRow()
         row.paProtocolNumber = f'PROT_SOAK_{timestamp}_{i}'
-        row.externalCampaignId = f'SOAK_TEST_{timestamp}'
+        row.externalCampaignId = external_campaign_id or f'SOAK_TEST_{timestamp}'
         row.campaignName = row.externalCampaignId
         row.metadataAttachmentDigest_1 = f24_metadata_digest
         row.documentDigest_1 = document_digest
@@ -91,14 +91,15 @@ def to_csv_lines(csv_rows: list[CSVRow]) -> list:
     return lines
 
 
-def create_ingestion_flow_file(num_rows):
+def create_ingestion_flow_file(num_rows, external_campaign_id):
     timestamp = int(time.time() * 1000)
     document = read_resource(DOCUMENT_FILE_NAME)
     f24_metadata = read_resource(F24_METADATA_FILE_NAME)
 
     notification_rows = create_notification_rows(num_rows=num_rows, timestamp=timestamp,
                                                  f24_metadata_digest=sha256_base64(f24_metadata),
-                                                 document_digest=sha256_base64(document))
+                                                 document_digest=sha256_base64(document),
+                                                 external_campaign_id=external_campaign_id)
 
     filename = f'SendCampaignSoakTest_{timestamp}-1_0'
     zip_file_path = f'{filename}.zip'
@@ -113,7 +114,11 @@ def create_ingestion_flow_file(num_rows):
 
 
 def main():
-    num_rows = int(sys.argv[1])
+    parser = argparse.ArgumentParser()
+    parser.add_argument('num_rows', type=int)
+    parser.add_argument('--external_campaign_id')
+    args = parser.parse_args()
+    num_rows = args.num_rows
 
     # Validazione input
     error = False
@@ -122,7 +127,7 @@ def main():
         error = True
 
     if not error:
-        zip_file_path = create_ingestion_flow_file(num_rows)
+        zip_file_path = create_ingestion_flow_file(num_rows, args.external_campaign_id)
 
         print(zip_file_path)
 
